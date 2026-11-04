@@ -196,6 +196,12 @@ const envObject = z.object({
     SMTP_PASS: optionalString,
     /** Resend API key ("re_…"). Required by `resend`. Never logged. */
     RESEND_API_KEY: optionalString,
+    /**
+     * KODARY public status endpoint for this store (`https://api.kodaryrs.com/api/status/<key>`).
+     * While KODARY reports the store suspended/inactive the API answers 503. Optional: unset,
+     * nothing is checked and the API always works.
+     */
+    KODARY_STATUS_URL: optionalString.pipe(z.url().optional()),
 })
 
 export const envSchema = envObject.superRefine((env, ctx) => {

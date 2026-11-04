@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm'
 import { SkipThrottle } from '@nestjs/throttler'
 import { DataSource } from 'typeorm'
 import { Public } from '../common/decorators/public.decorator.js'
+import { SkipServiceStatus } from '../status-guard/nest/index.js'
 
 /** A health probe must answer fast even when the database hangs. */
 export const HEALTH_DB_TIMEOUT_MS = 2_000
@@ -18,6 +19,8 @@ export interface HealthDto {
  */
 @Public()
 @SkipThrottle()
+// Monitors must keep seeing the real health while KODARY has the store suspended.
+@SkipServiceStatus()
 @Controller('health')
 export class HealthController {
     private readonly logger = new Logger(HealthController.name)

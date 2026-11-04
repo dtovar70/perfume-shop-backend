@@ -1,5 +1,5 @@
 import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common'
-import { ConfigModule } from '@nestjs/config'
+import { ConfigModule, ConfigService } from '@nestjs/config'
 import { APP_GUARD } from '@nestjs/core'
 import { EventEmitterModule } from '@nestjs/event-emitter'
 import { ScheduleModule } from '@nestjs/schedule'
@@ -14,7 +14,7 @@ import { RequestLoggingMiddleware } from './common/http/request-logging.middlewa
 import { TOO_MANY_REQUESTS_MESSAGE } from './common/http/throttle.js'
 import { ContactModule } from './contact/contact.module.js'
 import { ContentModule } from './content/content.module.js'
-import { validateEnv } from './config/env.schema.js'
+import { type Env, validateEnv } from './config/env.schema.js'
 import { DatabaseModule } from './database/database.module.js'
 import { ExchangeRateModule } from './exchange-rate/exchange-rate.module.js'
 import { HealthController } from './health/health.controller.js'
@@ -23,6 +23,7 @@ import { OutboxModule } from './outbox/outbox.module.js'
 import { ProductsModule } from './products/products.module.js'
 import { RealtimeModule } from './realtime/realtime.module.js'
 import { SitemapModule } from './sitemap/sitemap.module.js'
+import { ServiceStatusModule } from './status-guard/nest/index.js'
 import { StorageModule } from './storage/storage.module.js'
 import { TelegramModule } from './telegram/telegram.module.js'
 import { UsersModule } from './users/users.module.js'
@@ -30,6 +31,14 @@ import { UsersModule } from './users/users.module.js'
 @Module({
     imports: [
         ConfigModule.forRoot({ isGlobal: true, cache: true, validate: validateEnv }),
+        // KODARY service status: global guard answering 503 while the store is suspended or
+        // inactive. Fails open (KODARY down or KODARY_STATUS_URL unset → the API works normally).
+        ServiceStatusModule.forRootAsync({
+            inject: [ConfigService],
+            useFactory: (config: ConfigService<Env, true>) => ({
+                url: config.get('KODARY_STATUS_URL', { infer: true }),
+            }),
+        }),
         ThrottlerModule.forRoot({
             throttlers: [{ name: 'default', ttl: 60_000, limit: 120 }],
             errorMessage: TOO_MANY_REQUESTS_MESSAGE,

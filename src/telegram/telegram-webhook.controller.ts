@@ -16,6 +16,7 @@ import type { Request } from 'express'
 import type { Update } from 'grammy/types'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { Public } from '../common/decorators/public.decorator.js'
+import { SkipServiceStatus } from '../status-guard/nest/index.js'
 import { TelegramBotService } from './telegram-bot.service.js'
 import { TELEGRAM_WEBHOOK_PATH } from './telegram.config.js'
 
@@ -33,6 +34,8 @@ export function secretMatches(received: string | undefined, expected: string): b
  */
 @Public()
 @SkipThrottle()
+// Payment verifications arrive through here: never block them while the store is suspended.
+@SkipServiceStatus()
 @Controller(TELEGRAM_WEBHOOK_PATH)
 export class TelegramWebhookController {
     private readonly logger = new Logger('TelegramWebhook')
