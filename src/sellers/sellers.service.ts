@@ -259,6 +259,18 @@ export class SellersService {
         return this.dataSource.manager.findBy(SellerOffer, { sellerId, productId })
     }
 
+    async offerPrices(sellerId: string, productIds: string[]) {
+        const offers = await this.dataSource.manager.find(SellerOffer, {
+            where: { sellerId, productId: In(productIds) },
+            select: { productId: true, variantId: true, costCents: true },
+        })
+        return offers.map(({ productId, variantId, costCents }) => ({
+            productId,
+            variantId,
+            costCents,
+        }))
+    }
+
     async assignedOffers(sellerId: string, page: number) {
         const query = this.offerQuery(sellerId)
         const [rows, total] = await Promise.all([

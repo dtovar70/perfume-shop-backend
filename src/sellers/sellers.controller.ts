@@ -20,6 +20,7 @@ import {
     ReviewSaleDto,
     SalesQueryDto,
     SellerOfferDto,
+    SellerOfferPricesQueryDto,
     SellerPageDto,
     SellerPaymentDto,
     SellerPayoutDto,
@@ -99,6 +100,12 @@ export class AdminSellersController {
     @Header('Cache-Control', 'no-store')
     assignedOffers(@Param('sellerId') sellerId: string, @Query() query: SellerPageDto) {
         return this.sellers.assignedOffers(sellerId, query.page)
+    }
+
+    @Get(':sellerId/offer-prices')
+    @Header('Cache-Control', 'no-store')
+    offerPrices(@Param('sellerId') sellerId: string, @Query() query: SellerOfferPricesQueryDto) {
+        return this.sellers.offerPrices(sellerId, query.productIds)
     }
 
     @Get(':sellerId/offers/:productId')

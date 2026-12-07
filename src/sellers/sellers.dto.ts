@@ -1,5 +1,8 @@
-import { Type } from 'class-transformer'
+import { Transform, Type } from 'class-transformer'
 import {
+    ArrayMaxSize,
+    ArrayNotEmpty,
+    IsArray,
     IsIn,
     IsISO8601,
     IsInt,
@@ -14,6 +17,7 @@ import {
     ValidateIf,
 } from 'class-validator'
 import { ID_NUMBER_PATTERN, VE_MOBILE_PATTERN } from '../common/validation/ve-formats.js'
+import { toStringArray } from '../products/dto/query-transforms.js'
 import { SALE_STATUSES, type SaleStatus } from './seller.entities.js'
 
 const MAX_UNIT_CENTS = 19_999_999_998
@@ -30,6 +34,16 @@ export class SalesQueryDto extends SellerPageDto {
     @IsOptional()
     @IsIn(SALE_STATUSES)
     status?: SaleStatus
+}
+
+export class SellerOfferPricesQueryDto {
+    @Transform(toStringArray)
+    @IsArray()
+    @ArrayNotEmpty()
+    @ArrayMaxSize(20)
+    @IsString({ each: true })
+    @MaxLength(100, { each: true })
+    productIds: string[]
 }
 
 export class SellerOfferDto {
