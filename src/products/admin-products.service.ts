@@ -13,6 +13,7 @@ import { Category } from '../categories/entities/category.entity.js'
 import { slugify } from '../common/utils/text.util.js'
 import { dbConstraint, isDbError, omitUndefined } from '../database/db-errors.js'
 import { newId } from '../database/id.js'
+import { SellerSale } from '../sellers/seller.entities.js'
 import { STORAGE_SERVICE, type StorageService } from '../storage/storage.service.js'
 import { buildSearchConditions, PRODUCT_ALIAS, type Condition } from './catalog-query.js'
 import type { AdminProductQueryDto } from './dto/admin-product-query.dto.js'
@@ -225,6 +226,14 @@ export class AdminProductsService {
                 const rows = variants
                     ? variantRows(id, variants, new Set(currentVariants.map((v) => v.id)))
                     : undefined
+                if (rows) {
+                    const kept = new Set(rows.map((row) => row.id))
+                    const removed = currentVariants
+                        .filter((variant) => !kept.has(variant.id))
+                        .map((variant) => variant.id)
+                    if (!currentVariants.length && rows.length) removed.push('')
+                    if (removed.length) await this.assertNoPendingSales(manager, id, removed)
+                }
                 this.applyStockEdits(
                     product,
                     currentVariants,
@@ -272,8 +281,12 @@ export class AdminProductsService {
             select: { publicId: true },
         })
         // Variants and images are removed by ON DELETE CASCADE.
-        const result = await this.products.delete({ id })
-        if (!result.affected) throw new NotFoundException(PRODUCT_NOT_FOUND)
+        await this.dataSource.transaction(async (manager) => {
+            const locked = await lockStock(manager, [id])
+            if (!locked.products.has(id)) throw new NotFoundException(PRODUCT_NOT_FOUND)
+            await this.assertNoPendingSales(manager, id)
+            await manager.delete(Product, { id })
+        })
 
         // Files are removed after the rows are gone; a failure only leaves an orphan file.
         await Promise.all(
@@ -379,6 +392,22 @@ export class AdminProductsService {
         const removed = current.map(({ id }) => id).filter((id) => !kept.has(id))
         if (removed.length) await manager.delete(ProductVariant, { id: In(removed) })
         if (rows.length) await manager.upsert(ProductVariant, rows, ['id'])
+    }
+
+    private async assertNoPendingSales(
+        manager: EntityManager,
+        productId: string,
+        variantIds?: string[],
+    ): Promise<void> {
+        const pending = await manager.existsBy(SellerSale, {
+            productId,
+            status: 'pending',
+            ...(variantIds ? { variantId: In(variantIds) } : {}),
+        })
+        if (pending)
+            throw new ConflictException(
+                'Revisa las ventas de vendedores pendientes antes de quitar el producto o la variante.',
+            )
     }
 
     private async load(id: string): Promise<Product> {

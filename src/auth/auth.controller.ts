@@ -81,7 +81,7 @@ export class AuthController {
      * global guards like any admin route: the token is verified and the user is re-read, so a
      * deleted user or a changed role is never re-issued a session.
      */
-    @Roles(Role.ADMIN, Role.EDITOR)
+    @Roles(Role.ADMIN, Role.EDITOR, Role.SELLER)
     @Throttle({ default: { limit: 30, ttl: 60_000 } })
     @Post('refresh')
     @HttpCode(HttpStatus.OK)

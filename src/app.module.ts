@@ -22,6 +22,7 @@ import { OrdersModule } from './orders/orders.module.js'
 import { OutboxModule } from './outbox/outbox.module.js'
 import { ProductsModule } from './products/products.module.js'
 import { RealtimeModule } from './realtime/realtime.module.js'
+import { SellersModule } from './sellers/sellers.module.js'
 import { SitemapModule } from './sitemap/sitemap.module.js'
 import { ServiceStatusModule } from './status-guard/nest/index.js'
 import { StorageModule } from './storage/storage.module.js'
@@ -64,6 +65,7 @@ import { UsersModule } from './users/users.module.js'
         PasswordResetModule,
         ContactModule,
         SitemapModule,
+        SellersModule,
         RealtimeModule,
     ],
     controllers: [HealthController],

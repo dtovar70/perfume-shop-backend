@@ -375,6 +375,7 @@ export const PRIVATE_BOT_MESSAGE =
 const ROLE_LABELS: Record<Role, string> = {
     [Role.ADMIN]: 'Administrador',
     [Role.EDITOR]: 'Editor',
+    [Role.SELLER]: 'Vendedor',
 }
 
 /** `/micuenta`: the panel account that linked this chat. */

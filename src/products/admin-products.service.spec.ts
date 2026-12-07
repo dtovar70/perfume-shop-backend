@@ -36,6 +36,7 @@ function setup(stored: StoredStock = storedVariants()) {
         return query
     }
     const manager = {
+        existsBy: vi.fn().mockResolvedValue(false),
         insert: vi.fn().mockResolvedValue(undefined),
         update: vi.fn().mockResolvedValue(undefined),
         delete: vi.fn().mockResolvedValue(undefined),
@@ -200,6 +201,21 @@ describe('AdminProductsService stock edits (optimistic concurrency)', () => {
         ])
         const [sync] = manager.query.mock.calls.at(-1) as [string, unknown[]]
         expect(sync).toContain('SUM(v."stock")')
+    })
+
+    it('keeps a variant with stock reserved by an unreviewed seller sale', async () => {
+        const { service, manager } = setup()
+        manager.existsBy.mockResolvedValueOnce(true)
+        await expect(
+            service.update('p1', {
+                variants: [
+                    { ...VARIANT, id: 'v-s', label: 'S', ...loaded(2) },
+                    { ...VARIANT, id: 'v-m', label: 'M', ...loaded(4) },
+                ],
+            }),
+        ).rejects.toThrow('Revisa las ventas de vendedores pendientes')
+        expect(manager.delete).not.toHaveBeenCalled()
+        expect(manager.update).not.toHaveBeenCalled()
     })
 
     it('writes a changed stock when the loaded count still matches', async () => {

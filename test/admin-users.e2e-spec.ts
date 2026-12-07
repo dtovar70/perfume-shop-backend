@@ -148,6 +148,31 @@ describe('Admin users and own account (e2e)', () => {
             .expect(403)
     })
 
+    it('limits seller sessions to sales and own account and revokes previous Telegram access', async () => {
+        const owner = await login(OWNER.email, OWNER.password)
+        const editor = await login(EDITOR.email, EDITOR.password)
+
+        await http().get('/api/seller').set('Cookie', editor).expect(403)
+        await http().get('/api/admin/sellers').set('Cookie', editor).expect(403)
+
+        const changed = await http()
+            .patch(`/api/admin/users/${EDITOR.id}`)
+            .set('Cookie', owner)
+            .send({ role: Role.SELLER })
+            .expect(200)
+        expect(changed.body).toMatchObject({ role: Role.SELLER, activeTelegramChatCount: 0 })
+        expect(db.table(TelegramLinkCode)).toHaveLength(0)
+
+        const renewed = await http().post('/api/auth/refresh').set('Cookie', editor).expect(200)
+        expect(renewed.body.role).toBe(Role.SELLER)
+        const seller = sessionCookie(renewed.headers['set-cookie'])
+        await http().get('/api/auth/me').set('Cookie', seller).expect(200)
+        await http().get('/api/admin/orders').set('Cookie', seller).expect(403)
+        await http().get('/api/admin/products').set('Cookie', seller).expect(403)
+        await http().get('/api/admin/sellers').set('Cookie', seller).expect(403)
+        await http().get('/api/seller').set('Cookie', owner).expect(403)
+    })
+
     it('lists users with search, pagination, last access and Telegram chats; never hashes', async () => {
         const owner = await login(OWNER.email, OWNER.password)
         const { body, text } = await http()
@@ -215,7 +240,9 @@ describe('Admin users and own account (e2e)', () => {
                 expect.objectContaining({ field: 'email' }),
                 {
                     field: 'role',
-                    errors: ['El rol debe ser Administrador (ADMIN) o Editor (EDITOR).'],
+                    errors: [
+                        'El rol debe ser Administrador (ADMIN), Editor (EDITOR) o Vendedor (SELLER).',
+                    ],
                 },
             ]),
         )

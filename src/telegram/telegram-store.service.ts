@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { InjectRepository } from '@nestjs/typeorm'
 import { In, IsNull, MoreThan, Repository } from 'typeorm'
+import { Role } from '../auth/role.enum.js'
 import type { Env } from '../config/env.schema.js'
 import { newId } from '../database/id.js'
 import { TelegramChat } from './entities/telegram-chat.entity.js'
@@ -27,11 +28,11 @@ export interface NewTelegramMessage {
 }
 
 /**
- * The admin panel account that linked the chat was deactivated: the chat is treated as
+ * The account that linked the chat lost its staff access: the chat is treated as
  * unlinked (no order data, no actions) until an active admin links it again.
  */
 export function linkedByInactiveUser(chat: TelegramChat): boolean {
-    return chat.linkedBy?.isActive === false
+    return chat.linkedBy?.isActive === false || chat.linkedBy?.role === Role.SELLER
 }
 
 /** Telegram names are free text of any length; the columns are varchar(100). */
@@ -71,11 +72,13 @@ export class TelegramStoreService {
     }
 
     /** Chats that get notifications (`newOrders`: only those that asked for new orders). */
-    activeChats(options: { newOrders?: boolean } = {}): Promise<TelegramChat[]> {
-        return this.chats.find({
+    async activeChats(options: { newOrders?: boolean } = {}): Promise<TelegramChat[]> {
+        const chats = await this.chats.find({
+            relations: { linkedBy: true },
             where: { isActive: true, ...(options.newOrders ? { notifyNewOrders: true } : {}) },
             order: { linkedAt: 'ASC' },
         })
+        return chats.filter((chat) => !linkedByInactiveUser(chat))
     }
 
     /** A linked chat wrote: refresh its names and last-seen time, and reactivate it. */

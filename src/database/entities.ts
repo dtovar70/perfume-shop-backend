@@ -23,6 +23,8 @@ import { TelegramChat } from '../telegram/entities/telegram-chat.entity.js'
 import { TelegramLinkCode } from '../telegram/entities/telegram-link-code.entity.js'
 import { TelegramMessage } from '../telegram/entities/telegram-message.entity.js'
 
+import { SellerOffer, SellerPayout, SellerProfile, SellerSale } from '../sellers/seller.entities.js'
+
 /** Every entity, shared by the Nest app and the CLI DataSource. */
 export const ENTITIES = [
     User,
@@ -49,4 +51,8 @@ export const ENTITIES = [
     PasswordResetCode,
     OutboxMessage,
     AppSetting,
+    SellerOffer,
+    SellerPayout,
+    SellerProfile,
+    SellerSale,
 ]

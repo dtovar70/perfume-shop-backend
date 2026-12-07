@@ -749,3 +749,57 @@ lastLoginAt, passwordChangedAt, telegramChatCount, activeTelegramChatCount }>`
 Tests: `test/admin-users.e2e-spec.ts` (in-memory users table, `test/fixtures/fake-users-db.ts`),
 `src/auth/password-policy.spec.ts`, `src/auth/session.config.spec.ts` and
 `src/auth/auth.service.spec.ts`.
+
+## Vendedores y ventas presenciales
+
+El rol **Vendedor** entra por el mismo login del panel. En **Mis ventas** solo ve los perfumes
+asignados a su cuenta, sus propios reportes, su saldo y los datos de Pago Móvil de la tienda.
+Desde **Vendedores**, un administrador asigna un precio por vendedor y presentación, revisa
+reportes y registra los pagos de las ganancias. El precio al público es el de la tienda y la
+ganancia es la diferencia por unidad. Ambos precios se guardan con la venta. Si el precio al
+público baja hasta el precio del vendedor o menos, la asignación queda fuera de su catálogo
+hasta que el administrador ajuste el precio.
+
+Al reportar, la API reserva el stock con los mismos bloqueos de PostgreSQL que usa el checkout.
+Agregar al carrito no reserva existencias. La aprobación mantiene el descuento y acredita la
+ganancia. El rechazo libera la reserva. Revisa los reportes pendientes antes de borrar un
+perfume o variante con unidades reservadas.
+
+El saldo se liquida completo para el corte mostrado al abrir el formulario de pago. El
+administrador transfiere desde su banco y registra el monto en bolívares y la referencia.
+Cada pago conserva el destinatario y las ventas aprobadas que cubrió. Las ventas aprobadas
+después del corte pasan al saldo siguiente.
+
+El día 15 y el último día calendario del mes, desde las 09:00 de Caracas, cada administrador
+activo recibe un correo con el número de vendedores con saldo o un aviso de que está al día.
+Se usa el transporte de correo existente y se respeta `SCHEDULED_JOBS_ENABLED`. **Avisos** muestra el envío y permite reintentar si
+falla. Se recupera el último corte vencido tras una interrupción del servicio.
+
+### Pruebas funcionales en un entorno de pruebas
+
+1. Aplica las migraciones pendientes en la base de pruebas con `npm run db:migrate`. Usa el
+   correo de pruebas con Mailpit si vas a comprobar el aviso. Prepara un perfume de $10 con
+   5 unidades en una presentación, un banco activo, una tasa vigente y el Pago Móvil de la tienda.
+2. En **Usuarios**, crea dos cuentas de Vendedor. Abre **Vendedores**, elige la primera cuenta,
+   entra en **Asignar precios**, selecciona el perfume y guarda $8. Abre las dos cuentas en
+   sesiones separadas. Comprueba que solo la cuenta asignada ve ese perfume. Abre
+   `/admin/vendedores` desde la cuenta Vendedor y comprueba que vuelve a **Mis ventas**.
+3. Como vendedor, copia el Pago Móvil de la tienda, guarda tus propios datos en **Mi Pago Móvil**
+   y reporta 2 unidades con una referencia de prueba. Comprueba que el inventario muestra 3
+   unidades y la ganancia de $4 aparece en revisión. Si actualizas el catálogo, carrito o
+   checkout de la tienda, deben ver la misma disponibilidad.
+4. En **Vendedores → Revisar ventas**, aprueba el reporte. El stock sigue en 3 y el saldo
+   pendiente pasa a $4. Reporta otra unidad con una referencia diferente, recházala con un
+   motivo y comprueba que el stock vuelve a 3 y el saldo sigue en $4.
+5. En **Liquidar ganancias**, verifica que aparecen los datos del vendedor y registra un Pago
+   Móvil de prueba. Ambas cuentas deben ver saldo pendiente de $0 y $4 pagados, con la referencia
+   en el historial. Cambia el precio asignado y verifica que las ganancias históricas siguen
+   mostrando el valor original.
+6. Para reproducir la competencia por inventario, deja 1 unidad, agrégala al carrito en una
+   sesión y abre el reporte en otra. Confirma ambos envíos casi al mismo tiempo. Solo uno
+   debe conseguir esa unidad. Usa referencias de prueba y evita hacer transferencias reales.
+7. Prueba los cortes con el reloj del entorno de pruebas en el día 15 o el último día del mes
+   desde las 09:00 de Caracas. Con un saldo aprobado pendiente, Mailpit debe recibir el aviso
+   con vendedores por pagar. En un corte distinto con los saldos liquidados, debe llegar el
+   aviso de que la cuenta está al día. Reinicia el proceso y comprueba que no se genera otro
+   aviso para ese mismo corte.

@@ -5,6 +5,7 @@ import { User } from '../../auth/entities/user.entity.js'
 export interface AppSettings {
     /** The rate checkout converts with (see ExchangeRateService). */
     exchange_rate_currency: string
+    seller_reminder_cutoff: string
 }
 export type AppSettingKey = keyof AppSettings
 

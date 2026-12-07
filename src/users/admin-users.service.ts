@@ -160,6 +160,9 @@ export class AdminUsersService {
             }
             const changes = omitUndefined({ name: dto.name, email: dto.email, role: dto.role })
             if (Object.keys(changes).length) await users.update({ id }, changes)
+            if (dto.role === Role.SELLER && user.role !== Role.SELLER) {
+                await this.revokeTelegramAccess(manager, id)
+            }
         })
         return this.get(id)
     }
@@ -197,17 +200,21 @@ export class AdminUsersService {
             if (!isActive) {
                 if (user.id === actor.id) throw new ConflictException(USER_MESSAGES.ownDeactivation)
                 if (user.role === Role.ADMIN) await this.assertAnotherActiveAdmin(users, user.id)
-                const chats = await manager
-                    .getRepository(TelegramChat)
-                    .update({ linkedByUserId: id, isActive: true }, { isActive: false })
-                telegramChatsDeactivated = chats.affected ?? 0
-                await manager
-                    .getRepository(TelegramLinkCode)
-                    .delete({ createdByUserId: id, usedAt: IsNull() })
+                telegramChatsDeactivated = await this.revokeTelegramAccess(manager, id)
             }
             await users.update({ id }, { isActive })
         })
         return { ...(await this.get(id)), telegramChatsDeactivated }
+    }
+
+    private async revokeTelegramAccess(manager: EntityManager, id: string): Promise<number> {
+        const chats = await manager
+            .getRepository(TelegramChat)
+            .update({ linkedByUserId: id, isActive: true }, { isActive: false })
+        await manager
+            .getRepository(TelegramLinkCode)
+            .delete({ createdByUserId: id, usedAt: IsNull() })
+        return chats.affected ?? 0
     }
 
     /** Runs `work` in a transaction holding the users lock; maps a unique-email race to 409. */
