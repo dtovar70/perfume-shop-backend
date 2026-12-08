@@ -16,10 +16,12 @@ import { CurrentUser } from '../common/decorators/current-user.decorator.js'
 import { Roles } from '../common/decorators/roles.decorator.js'
 import type { AuthUser } from '../common/types/auth-user.js'
 import {
+    CopySellerOffersDto,
     EditSalePaymentDto,
     ReviewSaleDto,
     SalesQueryDto,
     SellerOfferDto,
+    SellerOfferCopyQueryDto,
     SellerOfferPricesQueryDto,
     SellerPageDto,
     SellerPaymentDto,
@@ -106,6 +108,18 @@ export class AdminSellersController {
     @Header('Cache-Control', 'no-store')
     offerPrices(@Param('sellerId') sellerId: string, @Query() query: SellerOfferPricesQueryDto) {
         return this.sellers.offerPrices(sellerId, query.productIds)
+    }
+
+    @Get(':sellerId/offer-copy')
+    @Header('Cache-Control', 'no-store')
+    previewOfferCopy(@Param('sellerId') sellerId: string, @Query() query: SellerOfferCopyQueryDto) {
+        return this.sellers.previewOfferCopy(sellerId, query)
+    }
+
+    @Post(':sellerId/offer-copy')
+    @HttpCode(200)
+    copyOffers(@Param('sellerId') sellerId: string, @Body() dto: CopySellerOffersDto) {
+        return this.sellers.copyOffers(sellerId, dto)
     }
 
     @Get(':sellerId/offers/:productId')

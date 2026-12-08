@@ -3,9 +3,11 @@ import {
     ArrayMaxSize,
     ArrayNotEmpty,
     IsArray,
+    IsBoolean,
     IsIn,
     IsISO8601,
     IsInt,
+    IsNotEmpty,
     IsNumber,
     IsOptional,
     IsString,
@@ -15,9 +17,10 @@ import {
     MaxLength,
     Min,
     ValidateIf,
+    ValidateNested,
 } from 'class-validator'
 import { ID_NUMBER_PATTERN, VE_MOBILE_PATTERN } from '../common/validation/ve-formats.js'
-import { toStringArray } from '../products/dto/query-transforms.js'
+import { toBoolean, toStringArray } from '../products/dto/query-transforms.js'
 import { SALE_STATUSES, type SaleStatus } from './seller.entities.js'
 
 const MAX_UNIT_CENTS = 19_999_999_998
@@ -44,6 +47,43 @@ export class SellerOfferPricesQueryDto {
     @IsString({ each: true })
     @MaxLength(100, { each: true })
     productIds: string[]
+}
+
+export class SellerOfferCopyQueryDto {
+    @IsString()
+    @IsNotEmpty()
+    @MaxLength(100)
+    sourceSellerId: string
+
+    @Transform(toBoolean)
+    @IsBoolean()
+    replaceExisting = false
+}
+
+export class CopyOfferPriceDto {
+    @IsString()
+    @MaxLength(100)
+    productId: string
+
+    @IsString()
+    @MaxLength(100)
+    variantId: string
+
+    @IsInt()
+    @Min(0)
+    @Max(MAX_UNIT_CENTS)
+    costCents: number
+}
+
+export class CopySellerOffersDto extends SellerOfferCopyQueryDto {
+    @Matches(/^[a-f0-9]{64}$/)
+    version: string
+
+    @IsOptional()
+    @IsArray()
+    @ValidateNested({ each: true })
+    @Type(() => CopyOfferPriceDto)
+    prices?: CopyOfferPriceDto[]
 }
 
 export class SellerOfferDto {

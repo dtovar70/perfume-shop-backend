@@ -34,17 +34,20 @@ import {
     type SellerPayment,
 } from './seller.entities.js'
 import type {
+    CopySellerOffersDto,
     EditSalePaymentDto,
     ReviewSaleDto,
     SalePaymentDto,
     SalesQueryDto,
     SellerOfferDto,
+    SellerOfferCopyQueryDto,
     SellerPaymentDto,
     SellerPayoutDto,
     SellerReportDto,
 } from './sellers.dto.js'
 
 const PAGE_SIZE = 20
+const OFFER_COPY_BATCH_SIZE = 500
 const OFFER_RETAIL_CENTS = 'ROUND((product.price + COALESCE(variant.priceDelta, 0)) * 100)'
 const OFFER_HAS_STOCK_UNIT = `(variant.id IS NOT NULL OR (offer.variantId = '' AND NOT EXISTS (
     SELECT 1 FROM product_variants v WHERE v.product_id = product.id
@@ -69,6 +72,14 @@ interface AssignedOfferRow {
     retailCents: number | null
     status: 'available' | 'hidden' | 'invalid-price' | 'missing-variant'
 }
+
+type CopyOfferRow = Pick<
+    AssignedOfferRow,
+    'productId' | 'productName' | 'variantId' | 'variantLabel' | 'costCents'
+>
+
+const offerCopyKey = (offer: Pick<SellerOffer, 'productId' | 'variantId'>) =>
+    JSON.stringify([offer.productId, offer.variantId])
 
 interface SellerBalances {
     pendingCents: number
@@ -159,8 +170,8 @@ export class SellersService {
         }
     }
 
-    private offerQuery(sellerId: string) {
-        return this.dataSource.manager
+    private offerQuery(sellerId: string, manager = this.dataSource.manager) {
+        return manager
             .createQueryBuilder(SellerOffer, 'offer')
             .innerJoin(Product, 'product', 'product.id = offer.productId')
             .leftJoin(
@@ -171,11 +182,15 @@ export class SellersService {
             .where('offer.sellerId = :sellerId', { sellerId })
     }
 
-    async catalog(sellerId: string, page: number) {
-        const query = this.offerQuery(sellerId)
+    private availableOfferQuery(sellerId: string, manager?: EntityManager) {
+        return this.offerQuery(sellerId, manager)
             .andWhere('product.isActive = true')
             .andWhere(OFFER_HAS_STOCK_UNIT)
             .andWhere(`${OFFER_RETAIL_CENTS} > offer.costCents`)
+    }
+
+    async catalog(sellerId: string, page: number) {
+        const query = this.availableOfferQuery(sellerId)
         const [rows, total] = await Promise.all([
             query
                 .clone()
@@ -269,6 +284,146 @@ export class SellersService {
             variantId,
             costCents,
         }))
+    }
+
+    async previewOfferCopy(sellerId: string, dto: SellerOfferCopyQueryDto) {
+        const manager = this.dataSource.manager
+        await this.checkCopySellers(manager, sellerId, dto.sourceSellerId, false)
+        return this.offerCopyPlan(manager, sellerId, dto)
+    }
+
+    async copyOffers(sellerId: string, dto: CopySellerOffersDto) {
+        return this.dataSource.transaction(async (manager) => {
+            // Lock both sellers in the same order even for copies in opposite directions.
+            await this.checkCopySellers(manager, sellerId, dto.sourceSellerId, true)
+            const source = await manager.find(SellerOffer, {
+                where: { sellerId: dto.sourceSellerId },
+                select: { productId: true, variantId: true },
+            })
+            // Product edits and deletions use the same product/variant locks.
+            await lockStock(
+                manager,
+                source.map(({ productId }) => productId),
+            )
+            const { version, entries, ...summary } = await this.offerCopyPlan(
+                manager,
+                sellerId,
+                dto,
+            )
+            if (version !== dto.version) {
+                throw new ConflictException(
+                    'Las asignaciones cambiaron. Revisa la vista previa actualizada.',
+                )
+            }
+            const prices = dto.prices ?? []
+            const editableEntries = new Map(entries.map((entry) => [offerCopyKey(entry), entry]))
+            const customPrices = new Map<string, number>()
+            for (const price of prices) {
+                const key = offerCopyKey(price)
+                const entry = editableEntries.get(key)
+                if (!entry || customPrices.has(key)) {
+                    throw new BadRequestException(
+                        'Elige un solo precio por cada presentación de la vista previa.',
+                    )
+                }
+                if (price.costCents >= entry.retailCents) {
+                    throw new BadRequestException(
+                        `El precio para «${entry.productName}» debe ser menor que el precio al público.`,
+                    )
+                }
+                customPrices.set(key, price.costCents)
+            }
+            const changes = entries
+                .map((entry) => ({
+                    ...entry,
+                    costCents: customPrices.get(offerCopyKey(entry)) ?? entry.costCents,
+                }))
+                .filter((entry) => entry.previousCostCents !== entry.costCents)
+            for (let start = 0; start < changes.length; start += OFFER_COPY_BATCH_SIZE) {
+                const batch = changes.slice(start, start + OFFER_COPY_BATCH_SIZE)
+                await manager.upsert(
+                    SellerOffer,
+                    batch.map(({ productId, variantId, costCents }) => ({
+                        sellerId,
+                        productId,
+                        variantId,
+                        costCents,
+                    })),
+                    ['sellerId', 'productId', 'variantId'],
+                )
+            }
+            const updated = changes.length - summary.added
+            return { ...summary, updated, kept: summary.kept + summary.updated - updated }
+        })
+    }
+
+    private async checkCopySellers(
+        manager: EntityManager,
+        sellerId: string,
+        sourceSellerId: string,
+        lock: boolean,
+    ): Promise<void> {
+        if (sellerId === sourceSellerId) {
+            throw new BadRequestException('Elige otro vendedor como origen.')
+        }
+        for (const id of [sellerId, sourceSellerId].sort()) {
+            const user = lock
+                ? await this.lockSellerAccount(manager, id)
+                : await manager.findOneBy(User, { id })
+            if (!user) throw new NotFoundException('No encontramos al vendedor.')
+            this.assertActiveSeller(user)
+        }
+    }
+
+    private async offerCopyPlan(
+        manager: EntityManager,
+        sellerId: string,
+        dto: SellerOfferCopyQueryDto,
+    ) {
+        const source = await this.availableOfferQuery(dto.sourceSellerId, manager)
+            .select('offer.productId', 'productId')
+            .addSelect('product.name', 'productName')
+            .addSelect('offer.variantId', 'variantId')
+            .addSelect('variant.label', 'variantLabel')
+            .addSelect('offer.costCents', 'costCents')
+            .addSelect(OFFER_RETAIL_CENTS, 'retailCents')
+            .orderBy('product.name', 'ASC')
+            .addOrderBy('offer.productId', 'ASC')
+            .addOrderBy('offer.variantId', 'ASC')
+            .getRawMany<CopyOfferRow & { retailCents: number }>()
+        const target = await manager.findBy(SellerOffer, { sellerId })
+        const sourceTotal = await manager.countBy(SellerOffer, { sellerId: dto.sourceSellerId })
+        const targetPrices = new Map(target.map((offer) => [offerCopyKey(offer), offer.costCents]))
+        let added = 0
+        let updated = 0
+        const entries = source.flatMap((offer) => {
+            const previousCostCents = targetPrices.get(offerCopyKey(offer)) ?? null
+            const costCents = Number(offer.costCents)
+            if (previousCostCents === null) added++
+            else if (!dto.replaceExisting) return []
+            else if (previousCostCents !== costCents) updated++
+            return [
+                { ...offer, costCents, retailCents: Number(offer.retailCents), previousCostCents },
+            ]
+        })
+        const summary = {
+            added,
+            updated,
+            kept: source.length - added - updated,
+            unavailable: sourceTotal - source.length,
+        }
+        const version = createHash('sha256')
+            .update(
+                JSON.stringify([
+                    sellerId,
+                    dto.sourceSellerId,
+                    dto.replaceExisting,
+                    summary,
+                    entries,
+                ]),
+            )
+            .digest('hex')
+        return { ...summary, entries, version }
     }
 
     async assignedOffers(sellerId: string, page: number) {
